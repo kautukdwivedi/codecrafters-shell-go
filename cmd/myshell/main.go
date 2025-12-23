@@ -13,7 +13,7 @@ import (
 	"github.com/chzyer/readline"
 )
 
-// ShellCompleter now holds state to track double-tabs
+// ShellCompleter tracks state to handle double-tab listing vs single-tab completion
 type ShellCompleter struct {
 	lastLine string
 	tabCount int
@@ -84,57 +84,52 @@ func (c *ShellCompleter) Do(line []rune, pos int) (newLine [][]rune, length int)
 
 	// 5. Handling Logic
 
-	// Case A: We can extend the current text (LCP is longer than input)
-	// Example: Input="xyz_", Matches=["xyz_foo_bar", "xyz_foo_baz"], LCP="xyz_foo_"
-	if len(lcp) > len(prefix) {
-		// Calculate the suffix to append (e.g. "foo_")
-		suffix := lcp[len(prefix):]
-		
-		// Reset tab count because we are changing the line
-		c.lastLine = currentLine + suffix // Predict the new line state
-		c.tabCount = 0 
-		
-		// Return Suffix with Length 0 (Append Mode)
-		// This avoids ghosting because we don't rewrite the existing prefix
-		return [][]rune{[]rune(suffix)}, 0
-	}
-
-	// Case B: We are at the end of the LCP (Ambiguous matches)
-	// Example: Input="xyz_", Matches=["xyz_bar", "xyz_baz"], LCP="xyz_"
-	
-	// If Single Match (and LCP == Match): Add a space
-	if len(matches) == 1 {
-		if matches[0] == prefix {
-			c.tabCount = 0
-			return [][]rune{[]rune(" ")}, 0
+	// Case A: Single Perfect Match
+	// If we have exactly one match, complete it AND add a space.
+	// This fixes the error where "custom_exe..." was missing the trailing space.
+	if len(matches) == 1 && matches[0] == lcp {
+		if len(lcp) >= len(prefix) {
+			suffix := lcp[len(prefix):] + " "
+			
+			c.lastLine = currentLine + suffix 
+			c.tabCount = 0 
+			// Return just the suffix to APPEND (length 0 replacement)
+			// This prevents "ghosting" issues in the test harness.
+			return [][]rune{[]rune(suffix)}, 0
 		}
 	}
 
-	// Multiple Matches & LCP == Prefix
+	// Case B: LCP Extension (Multiple matches share a longer prefix than input)
+	// Example: Input="xyz_", Matches=["xyz_foo_bar", "xyz_foo_baz"], LCP="xyz_foo_"
+	if len(lcp) > len(prefix) {
+		suffix := lcp[len(prefix):]
+		c.lastLine = currentLine + suffix
+		c.tabCount = 0 
+		return [][]rune{[]rune(suffix)}, 0
+	}
+
+	// Case C: Ambiguous matches (Prefix == LCP)
+	// Example: Input="xyz_", Matches=["xyz_bar", "xyz_baz"], LCP="xyz_"
 	if c.tabCount == 1 {
 		// First Tab: Ring Bell
 		fmt.Print("\007")
-		return nil, 0 // Return nothing so readline changes nothing
+		return nil, 0 
 	} else {
-		// Second Tab: Print Candidates Manually
+		// Second Tab: Print Candidates
 		fmt.Print("\n")
-		// Print matches separated by 2 spaces
+		// Requirement: matches separated by 2 spaces
 		fmt.Print(strings.Join(matches, "  "))
 		fmt.Print("\n")
 		
-		// Reprint the prompt and the current line to simulate a redraw
-		// This is necessary because we printed to stdout manually
+		// Reprint the prompt and the current line because we messed up the display
 		fmt.Print("$ " + currentLine)
 		
-		// Reset logic slightly so next tab acts like first tab? 
-		// Or keep showing list? Usually resets.
 		c.tabCount = 0
 		return nil, 0
 	}
 }
 
 func main() {
-	// Initialize custom completer
 	completer := &ShellCompleter{}
 
 	l, err := readline.NewEx(&readline.Config{
@@ -143,6 +138,7 @@ func main() {
 		InterruptPrompt: "^C",
 		EOFPrompt:       "exit",
 		
+		// Explicitly map streams
 		Stdin:  os.Stdin,
 		Stdout: os.Stdout,
 		Stderr: os.Stderr,
