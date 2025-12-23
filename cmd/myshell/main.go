@@ -1,37 +1,68 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"github.com/chzyer/readline" // <--- NEW LIBRARY
+)
+
+// completer handles the Tab completion logic
+var completer = readline.NewPrefixCompleter(
+	readline.PcItem("echo"),
+	readline.PcItem("exit"),
+	// We only need echo and exit for this specific stage,
+	// but normally you'd add "type", "pwd", "cd" here too.
 )
 
 func main() {
-	reader := bufio.NewReader(os.Stdin)
+	// 1. Initialize the Readline instance
+	l, err := readline.NewEx(&readline.Config{
+		Prompt:          "$ ",
+		AutoComplete:    completer, // Hook up our completer
+		InterruptPrompt: "^C",
+		EOFPrompt:       "exit",
+		
+		// These settings ensure it behaves like a normal shell
+		HistorySearchFold: true,
+	})
+	if err != nil {
+		panic(err)
+	}
+	defer l.Close()
 
 	for {
-		fmt.Fprint(os.Stdout, "$ ")
-
-		input, err := reader.ReadString('\n')
-		if err != nil {
+		// 2. ReadLine returns the line string WITHOUT the newline character
+		line, err := l.Readline()
+		
+		if err == readline.ErrInterrupt {
+			// Handle Ctrl+C
+			if len(line) == 0 {
+				break
+			} else {
+				continue
+			}
+		} else if err == io.EOF {
+			// Handle Ctrl+D
 			break
 		}
 
-		input = strings.TrimSpace(input)
+		input := strings.TrimSpace(line)
 		if input == "" {
 			continue
 		}
 
+		// --- The rest of the logic is IDENTICAL to before ---
 		parts := parseInput(input)
 		if len(parts) == 0 {
 			continue
 		}
 
-		// Default streams
 		stdoutDest := os.Stdout
 		stderrDest := os.Stderr
 		var openFiles []*os.File
@@ -45,7 +76,6 @@ func main() {
 				continue
 			}
 
-			// --- 1. Handle Overwrite Output (> or 1>) ---
 			if part == ">" || part == "1>" {
 				if i+1 < len(parts) {
 					filename := parts[i+1]
@@ -58,8 +88,6 @@ func main() {
 					}
 					skipNext = true
 				}
-
-			// --- 2. Handle Append Output (>> or 1>>) ---
 			} else if part == ">>" || part == "1>>" {
 				if i+1 < len(parts) {
 					filename := parts[i+1]
@@ -72,8 +100,6 @@ func main() {
 					}
 					skipNext = true
 				}
-
-			// --- 3. Handle Overwrite Error (2>) ---
 			} else if part == "2>" {
 				if i+1 < len(parts) {
 					filename := parts[i+1]
@@ -86,8 +112,6 @@ func main() {
 					}
 					skipNext = true
 				}
-
-			// --- 4. NEW: Handle Append Error (2>>) ---
 			} else if part == "2>>" {
 				if i+1 < len(parts) {
 					filename := parts[i+1]
@@ -100,7 +124,6 @@ func main() {
 					}
 					skipNext = true
 				}
-
 			} else {
 				finalArgs = append(finalArgs, part)
 			}
@@ -187,7 +210,7 @@ func main() {
 	}
 }
 
-// (parseInput remains unchanged)
+// (parseInput remains exactly the same as before - omitted for brevity unless you need it pasted again)
 func parseInput(input string) []string {
 	var args []string
 	var currentArg strings.Builder
