@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unicode" // <--- NEW IMPORT: To check for spaces/tabs
 )
 
 func main() {
@@ -25,7 +26,12 @@ func main() {
 			continue
 		}
 
-		parts := strings.Fields(input)
+		// --- CHANGED: Use our custom parser instead of strings.Fields ---
+		parts := parseInput(input)
+		if len(parts) == 0 {
+			continue
+		}
+		
 		command := parts[0]
 		args := parts[1:]
 
@@ -48,13 +54,9 @@ func main() {
 		case "cd":
 			if len(args) > 0 {
 				path := args[0]
-				
-				// --- NEW: Handle Home Directory (~) ---
-				// If the path is exactly "~", replace it with the environment variable HOME
 				if path == "~" {
 					path = os.Getenv("HOME")
 				}
-				
 				err := os.Chdir(path)
 				if err != nil {
 					fmt.Fprintf(os.Stdout, "cd: %s: No such file or directory\n", path)
@@ -101,4 +103,47 @@ func main() {
 			}
 		}
 	}
+}
+
+// parseInput splits the command line into arguments, respecting single quotes.
+// Example: "echo 'hello world'" -> ["echo", "hello world"]
+func parseInput(input string) []string {
+	var args []string
+	var currentArg strings.Builder
+	inSingleQuotes := false
+	
+	// We use this to track if we are currently building an argument
+	// This helps distinguish between "  " (multiple spaces) and "" (empty quoted string)
+	inArg := false 
+
+	for _, char := range input {
+		if char == '\'' {
+			// Toggle quote state
+			inSingleQuotes = !inSingleQuotes
+			// Seeing a quote means we are definitely starting/continuing an argument
+			inArg = true 
+			continue
+		}
+
+		// If it's a space AND we are NOT in quotes, it's a separator
+		if unicode.IsSpace(char) && !inSingleQuotes {
+			if inArg {
+				args = append(args, currentArg.String())
+				currentArg.Reset()
+				inArg = false
+			}
+			continue
+		}
+
+		// Otherwise, it's a normal character
+		currentArg.WriteRune(char)
+		inArg = true
+	}
+
+	// If we have a leftover argument at the end, add it
+	if inArg {
+		args = append(args, currentArg.String())
+	}
+
+	return args
 }
