@@ -22,8 +22,6 @@ func main() {
 		}
 
 		input = strings.TrimSpace(input)
-		// Note: We don't skip empty input immediately here because 
-		// "parseInput" handles logic better, but the original check is fine too.
 		if input == "" {
 			continue
 		}
@@ -106,19 +104,17 @@ func main() {
 	}
 }
 
-// parseInput splits the command line into arguments, respecting quotes and backslashes.
 func parseInput(input string) []string {
 	var args []string
 	var currentArg strings.Builder
 	
 	inSingleQuotes := false
 	inDoubleQuotes := false
-	escapeNext := false // <--- NEW STATE: Tracks if the previous char was '\'
+	escapeNext := false 
 	
 	inArg := false 
 
 	for _, char := range input {
-		// 1. Handle Escaped Character (Backslash was previous char)
 		if escapeNext {
 			currentArg.WriteRune(char)
 			escapeNext = false
@@ -126,15 +122,15 @@ func parseInput(input string) []string {
 			continue
 		}
 
-		// 2. Handle Backslash (if not in quotes)
-		// If we see a backslash outside of quotes, we set the flag and SKIP writing it.
+		// LOGIC UPDATE:
+		// We only trigger escaping if we are NOT in single quotes.
+		// If we are in single quotes, this block is skipped, and '\' is written literally.
 		if char == '\\' && !inSingleQuotes && !inDoubleQuotes {
 			escapeNext = true
-			inArg = true // Ensure "a\" starts an argument
+			inArg = true 
 			continue
 		}
 
-		// 3. Handle Single Quotes
 		if char == '\'' {
 			if inDoubleQuotes {
 				currentArg.WriteRune(char)
@@ -146,7 +142,6 @@ func parseInput(input string) []string {
 			continue
 		}
 
-		// 4. Handle Double Quotes
 		if char == '"' {
 			if inSingleQuotes {
 				currentArg.WriteRune(char)
@@ -158,7 +153,6 @@ func parseInput(input string) []string {
 			continue
 		}
 
-		// 5. Handle Spaces
 		if unicode.IsSpace(char) && !inSingleQuotes && !inDoubleQuotes {
 			if inArg {
 				args = append(args, currentArg.String())
@@ -168,7 +162,6 @@ func parseInput(input string) []string {
 			continue
 		}
 
-		// 6. Normal Characters
 		currentArg.WriteRune(char)
 		inArg = true
 	}
