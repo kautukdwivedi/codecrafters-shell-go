@@ -104,56 +104,84 @@ func main() {
 	}
 }
 
+// parseInput splits the command line into arguments, handling all quoting rules.
 func parseInput(input string) []string {
 	var args []string
 	var currentArg strings.Builder
 	
 	inSingleQuotes := false
 	inDoubleQuotes := false
-	escapeNext := false 
-	
-	inArg := false 
+	inArg := false // Tracks if we are currently building an argument
 
-	for _, char := range input {
-		if escapeNext {
-			currentArg.WriteRune(char)
-			escapeNext = false
-			inArg = true
+	// We use an index loop so we can "peek" ahead at i+1
+	for i := 0; i < len(input); i++ {
+		char := input[i]
+
+		// 1. Handle Single Quotes (Simplest: everything is literal)
+		if inSingleQuotes {
+			if char == '\'' {
+				inSingleQuotes = false
+			} else {
+				currentArg.WriteByte(char)
+				inArg = true
+			}
 			continue
 		}
 
-		// LOGIC UPDATE:
-		// We only trigger escaping if we are NOT in single quotes.
-		// If we are in single quotes, this block is skipped, and '\' is written literally.
-		if char == '\\' && !inSingleQuotes && !inDoubleQuotes {
-			escapeNext = true
-			inArg = true 
+		// 2. Handle Double Quotes
+		if inDoubleQuotes {
+			if char == '"' {
+				inDoubleQuotes = false
+			} else if char == '\\' {
+				// Peek at the next character
+				if i+1 < len(input) {
+					nextChar := input[i+1]
+					// Inside double quotes, backslash ONLY escapes \ and " and $ and newline.
+					if nextChar == '\\' || nextChar == '"' || nextChar == '$' || nextChar == '\n' {
+						currentArg.WriteByte(nextChar)
+						i++ // Skip the next character since we just consumed it
+					} else {
+						// For other characters (like \a), the backslash is preserved literally
+						currentArg.WriteByte('\\')
+						// We do NOT skip; the next loop iteration will handle 'a'
+					}
+					inArg = true
+				} else {
+					// Trailing backslash at end of string
+					currentArg.WriteByte('\\')
+					inArg = true
+				}
+			} else {
+				currentArg.WriteByte(char)
+				inArg = true
+			}
 			continue
 		}
 
+		// 3. Handle Backslash Outside Quotes
+		if char == '\\' {
+			if i+1 < len(input) {
+				currentArg.WriteByte(input[i+1])
+				i++ // Skip next char
+				inArg = true
+			}
+			continue
+		}
+
+		// 4. Handle Start of Quotes
 		if char == '\'' {
-			if inDoubleQuotes {
-				currentArg.WriteRune(char)
-				inArg = true
-			} else {
-				inSingleQuotes = !inSingleQuotes
-				inArg = true 
-			}
+			inSingleQuotes = true
+			inArg = true // Ensure empty quotes '' are counted as an empty argument
 			continue
 		}
-
 		if char == '"' {
-			if inSingleQuotes {
-				currentArg.WriteRune(char)
-				inArg = true
-			} else {
-				inDoubleQuotes = !inDoubleQuotes
-				inArg = true 
-			}
+			inDoubleQuotes = true
+			inArg = true // Ensure empty quotes "" are counted as an empty argument
 			continue
 		}
 
-		if unicode.IsSpace(char) && !inSingleQuotes && !inDoubleQuotes {
+		// 5. Handle Spaces
+		if unicode.IsSpace(rune(char)) {
 			if inArg {
 				args = append(args, currentArg.String())
 				currentArg.Reset()
@@ -162,10 +190,12 @@ func parseInput(input string) []string {
 			continue
 		}
 
-		currentArg.WriteRune(char)
+		// 6. Normal Characters
+		currentArg.WriteByte(char)
 		inArg = true
 	}
 
+	// Append the final argument if exists
 	if inArg {
 		args = append(args, currentArg.String())
 	}
