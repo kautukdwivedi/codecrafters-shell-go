@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"unicode" // <--- NEW IMPORT: To check for spaces/tabs
+	"unicode"
 )
 
 func main() {
@@ -26,7 +26,6 @@ func main() {
 			continue
 		}
 
-		// --- CHANGED: Use our custom parser instead of strings.Fields ---
 		parts := parseInput(input)
 		if len(parts) == 0 {
 			continue
@@ -105,28 +104,48 @@ func main() {
 	}
 }
 
-// parseInput splits the command line into arguments, respecting single quotes.
-// Example: "echo 'hello world'" -> ["echo", "hello world"]
+// parseInput splits the command line into arguments, respecting single AND double quotes.
 func parseInput(input string) []string {
 	var args []string
 	var currentArg strings.Builder
-	inSingleQuotes := false
 	
-	// We use this to track if we are currently building an argument
-	// This helps distinguish between "  " (multiple spaces) and "" (empty quoted string)
+	inSingleQuotes := false
+	inDoubleQuotes := false // <--- NEW STATE
+	
 	inArg := false 
 
 	for _, char := range input {
+		// 1. Handle Single Quotes
 		if char == '\'' {
-			// Toggle quote state
-			inSingleQuotes = !inSingleQuotes
-			// Seeing a quote means we are definitely starting/continuing an argument
-			inArg = true 
+			if inDoubleQuotes {
+				// If we are inside double quotes, the single quote is just a literal character
+				currentArg.WriteRune(char)
+				inArg = true
+			} else {
+				// Otherwise, toggle single quote mode
+				inSingleQuotes = !inSingleQuotes
+				inArg = true 
+			}
 			continue
 		}
 
-		// If it's a space AND we are NOT in quotes, it's a separator
-		if unicode.IsSpace(char) && !inSingleQuotes {
+		// 2. Handle Double Quotes
+		if char == '"' {
+			if inSingleQuotes {
+				// If we are inside single quotes, the double quote is just a literal character
+				currentArg.WriteRune(char)
+				inArg = true
+			} else {
+				// Otherwise, toggle double quote mode
+				inDoubleQuotes = !inDoubleQuotes
+				inArg = true 
+			}
+			continue
+		}
+
+		// 3. Handle Spaces
+		// It's only a separator if we are NOT in single quotes AND NOT in double quotes
+		if unicode.IsSpace(char) && !inSingleQuotes && !inDoubleQuotes {
 			if inArg {
 				args = append(args, currentArg.String())
 				currentArg.Reset()
@@ -135,12 +154,11 @@ func parseInput(input string) []string {
 			continue
 		}
 
-		// Otherwise, it's a normal character
+		// 4. Handle Normal Characters
 		currentArg.WriteRune(char)
 		inArg = true
 	}
 
-	// If we have a leftover argument at the end, add it
 	if inArg {
 		args = append(args, currentArg.String())
 	}
