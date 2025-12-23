@@ -37,9 +37,7 @@ func main() {
 			output := strings.Join(args, " ")
 			fmt.Println(output)
 		
-		// --- NEW: Handle pwd ---
 		case "pwd":
-			// Get the current working directory
 			dir, err := os.Getwd()
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "Error getting current directory:", err)
@@ -47,12 +45,28 @@ func main() {
 				fmt.Println(dir)
 			}
 
+		// --- NEW: Handle cd ---
+		case "cd":
+			// 1. Check if an argument was provided
+			if len(args) > 0 {
+				path := args[0]
+				
+				// 2. Change the directory
+				// os.Chdir handles both absolute (/usr/bin) and relative (./) paths automatically.
+				err := os.Chdir(path)
+				
+				// 3. Handle errors exactly as requested
+				if err != nil {
+					fmt.Fprintf(os.Stdout, "cd: %s: No such file or directory\n", path)
+				}
+			}
+
 		case "type":
 			if len(args) > 0 {
 				cmdToCheck := args[0]
 				switch cmdToCheck {
-				// Don't forget to add "pwd" here so 'type pwd' works correctly too!
-				case "echo", "exit", "type", "pwd":
+				// Added "cd" to the list of builtins here
+				case "echo", "exit", "type", "pwd", "cd":
 					fmt.Printf("%s is a shell builtin\n", cmdToCheck)
 				default:
 					envPath := os.Getenv("PATH")
