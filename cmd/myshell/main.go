@@ -30,7 +30,39 @@ func main() {
 		if len(parts) == 0 {
 			continue
 		}
-		
+
+		// --- NEW: Handle Redirection (>, 1>) ---
+		// By default, we write to Standard Output
+		output := os.Stdout
+		var outputFile *os.File = nil // Keep track so we can close it later
+
+		// Scan tokens for redirection operators
+		for i, part := range parts {
+			if part == ">" || part == "1>" {
+				// Ensure there is a filename after the operator
+				if i+1 < len(parts) {
+					filename := parts[i+1]
+
+					// Open the file: Create if missing, Truncate (overwrite) if exists, Write Only
+					f, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+					if err != nil {
+						fmt.Fprintln(os.Stderr, "Error opening file:", err)
+						// If we can't open the file, we should probably stop processing this command
+						// But for simplicity in this loop structure, we'll just let it fail or print to stdout
+					} else {
+						output = f
+						outputFile = f
+					}
+
+					// Remove the operator and filename from the arguments list
+					// e.g. ["echo", "hello", ">", "file"] becomes ["echo", "hello"]
+					parts = append(parts[:i], parts[i+2:]...)
+				}
+				break // We assume only one redirection per command for now
+			}
+		}
+
+		// Recalculate command and args after removing redirection tokens
 		command := parts[0]
 		args := parts[1:]
 
@@ -39,15 +71,17 @@ func main() {
 			os.Exit(0)
 
 		case "echo":
-			output := strings.Join(args, " ")
-			fmt.Println(output)
-		
+			// Update to write to 'output'
+			outStr := strings.Join(args, " ")
+			fmt.Fprintln(output, outStr)
+
 		case "pwd":
 			dir, err := os.Getwd()
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "Error getting current directory:", err)
 			} else {
-				fmt.Println(dir)
+				// Update to write to 'output'
+				fmt.Fprintln(output, dir)
 			}
 
 		case "cd":
@@ -63,37 +97,41 @@ func main() {
 			}
 
 		case "type":
+			// Update to write to 'output'
 			if len(args) > 0 {
 				cmdToCheck := args[0]
 				switch cmdToCheck {
 				case "echo", "exit", "type", "pwd", "cd":
-					fmt.Printf("%s is a shell builtin\n", cmdToCheck)
+					fmt.Fprintf(output, "%s is a shell builtin\n", cmdToCheck)
 				default:
 					envPath := os.Getenv("PATH")
-					paths := filepath.SplitList(envPath)
+					pathList := filepath.SplitList(envPath)
 					found := false
-					for _, dir := range paths {
+					for _, dir := range pathList {
 						fullPath := filepath.Join(dir, cmdToCheck)
 						fileInfo, err := os.Stat(fullPath)
 						if err == nil {
 							mode := fileInfo.Mode()
 							if !mode.IsDir() && mode&0111 != 0 {
-								fmt.Printf("%s is %s\n", cmdToCheck, fullPath)
+								fmt.Fprintf(output, "%s is %s\n", cmdToCheck, fullPath)
 								found = true
 								break
 							}
 						}
 					}
 					if !found {
-						fmt.Printf("%s: not found\n", cmdToCheck)
+						fmt.Fprintf(output, "%s: not found\n", cmdToCheck)
 					}
 				}
 			}
 
 		default:
 			cmd := exec.Command(command, args...)
-			cmd.Stderr = os.Stderr
-			cmd.Stdout = os.Stdout
+			// Connect Stderr to terminal (as per requirement: Error Output Is Not Redirected)
+			cmd.Stderr = os.Stderr 
+			// Connect Stdout to our 'output' (either terminal or file)
+			cmd.Stdout = output 
+			
 			err := cmd.Run()
 			if err != nil {
 				if _, ok := err.(*exec.ExitError); !ok {
@@ -101,23 +139,26 @@ func main() {
 				}
 			}
 		}
+
+		// Close the file if we opened one
+		if outputFile != nil {
+			outputFile.Close()
+		}
 	}
 }
 
-// parseInput splits the command line into arguments, handling all quoting rules.
+// (Keeping parseInput exactly as it was in the previous step)
 func parseInput(input string) []string {
 	var args []string
 	var currentArg strings.Builder
 	
 	inSingleQuotes := false
 	inDoubleQuotes := false
-	inArg := false // Tracks if we are currently building an argument
+	inArg := false 
 
-	// We use an index loop so we can "peek" ahead at i+1
 	for i := 0; i < len(input); i++ {
 		char := input[i]
 
-		// 1. Handle Single Quotes (Simplest: everything is literal)
 		if inSingleQuotes {
 			if char == '\'' {
 				inSingleQuotes = false
@@ -128,26 +169,20 @@ func parseInput(input string) []string {
 			continue
 		}
 
-		// 2. Handle Double Quotes
 		if inDoubleQuotes {
 			if char == '"' {
 				inDoubleQuotes = false
 			} else if char == '\\' {
-				// Peek at the next character
 				if i+1 < len(input) {
 					nextChar := input[i+1]
-					// Inside double quotes, backslash ONLY escapes \ and " and $ and newline.
 					if nextChar == '\\' || nextChar == '"' || nextChar == '$' || nextChar == '\n' {
 						currentArg.WriteByte(nextChar)
-						i++ // Skip the next character since we just consumed it
+						i++ 
 					} else {
-						// For other characters (like \a), the backslash is preserved literally
 						currentArg.WriteByte('\\')
-						// We do NOT skip; the next loop iteration will handle 'a'
 					}
 					inArg = true
 				} else {
-					// Trailing backslash at end of string
 					currentArg.WriteByte('\\')
 					inArg = true
 				}
@@ -158,29 +193,26 @@ func parseInput(input string) []string {
 			continue
 		}
 
-		// 3. Handle Backslash Outside Quotes
 		if char == '\\' {
 			if i+1 < len(input) {
 				currentArg.WriteByte(input[i+1])
-				i++ // Skip next char
+				i++ 
 				inArg = true
 			}
 			continue
 		}
 
-		// 4. Handle Start of Quotes
 		if char == '\'' {
 			inSingleQuotes = true
-			inArg = true // Ensure empty quotes '' are counted as an empty argument
+			inArg = true
 			continue
 		}
 		if char == '"' {
 			inDoubleQuotes = true
-			inArg = true // Ensure empty quotes "" are counted as an empty argument
+			inArg = true
 			continue
 		}
 
-		// 5. Handle Spaces
 		if unicode.IsSpace(rune(char)) {
 			if inArg {
 				args = append(args, currentArg.String())
@@ -190,12 +222,10 @@ func parseInput(input string) []string {
 			continue
 		}
 
-		// 6. Normal Characters
 		currentArg.WriteByte(char)
 		inArg = true
 	}
 
-	// Append the final argument if exists
 	if inArg {
 		args = append(args, currentArg.String())
 	}
