@@ -49,11 +49,13 @@ func main() {
 			if len(args) > 0 {
 				path := args[0]
 				
-				// os.Chdir natively handles:
-				// 1. Absolute paths ("/tmp")
-				// 2. Relative paths ("./tmp", "../../")
-				err := os.Chdir(path)
+				// --- NEW: Handle Home Directory (~) ---
+				// If the path is exactly "~", replace it with the environment variable HOME
+				if path == "~" {
+					path = os.Getenv("HOME")
+				}
 				
+				err := os.Chdir(path)
 				if err != nil {
 					fmt.Fprintf(os.Stdout, "cd: %s: No such file or directory\n", path)
 				}
