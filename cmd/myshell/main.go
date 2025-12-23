@@ -31,6 +31,7 @@ func main() {
 			continue
 		}
 
+		// Default streams
 		stdoutDest := os.Stdout
 		stderrDest := os.Stderr
 		var openFiles []*os.File
@@ -44,11 +45,10 @@ func main() {
 				continue
 			}
 
-			// --- 1. Handle Overwrite (> or 1>) ---
+			// --- 1. Handle Overwrite Output (> or 1>) ---
 			if part == ">" || part == "1>" {
 				if i+1 < len(parts) {
 					filename := parts[i+1]
-					// O_TRUNC wipes the file clean
 					f, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
 					if err != nil {
 						fmt.Fprintln(os.Stderr, "Error opening file:", err)
@@ -58,12 +58,11 @@ func main() {
 					}
 					skipNext = true
 				}
-			
-			// --- 2. NEW: Handle Append (>> or 1>>) ---
+
+			// --- 2. Handle Append Output (>> or 1>>) ---
 			} else if part == ">>" || part == "1>>" {
 				if i+1 < len(parts) {
 					filename := parts[i+1]
-					// O_APPEND adds to the end
 					f, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
 					if err != nil {
 						fmt.Fprintln(os.Stderr, "Error opening file:", err)
@@ -74,11 +73,25 @@ func main() {
 					skipNext = true
 				}
 
-			// --- 3. Handle Stderr Redirect (2>) ---
+			// --- 3. Handle Overwrite Error (2>) ---
 			} else if part == "2>" {
 				if i+1 < len(parts) {
 					filename := parts[i+1]
 					f, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+					if err != nil {
+						fmt.Fprintln(os.Stderr, "Error opening file:", err)
+					} else {
+						stderrDest = f
+						openFiles = append(openFiles, f)
+					}
+					skipNext = true
+				}
+
+			// --- 4. NEW: Handle Append Error (2>>) ---
+			} else if part == "2>>" {
+				if i+1 < len(parts) {
+					filename := parts[i+1]
+					f, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
 					if err != nil {
 						fmt.Fprintln(os.Stderr, "Error opening file:", err)
 					} else {
@@ -174,7 +187,7 @@ func main() {
 	}
 }
 
-// (parseInput remains the same)
+// (parseInput remains unchanged)
 func parseInput(input string) []string {
 	var args []string
 	var currentArg strings.Builder
